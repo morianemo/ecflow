@@ -133,6 +133,8 @@ public:
 
     static std::vector<std::string> get_ecf_include_paths(const EcfFile& ecf);
 
+    void preprocess_with_ecf_fetch_retry(std::vector<std::string>& script_lines, const char* error_context);
+
 private:
     friend class PreProcessor;
     enum Type { SCRIPT, INCLUDE, MANUAL, COMMENT };

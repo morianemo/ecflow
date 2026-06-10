@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 
@@ -51,6 +52,9 @@ static const char* T_ECFMICRO    = "ecfmicro";
 static const char* T_INCLUDE     = "include ";
 static const char* T_INCLUDENOPP = "includenopp ";
 static const char* T_INCLUDEONCE = "includeonce ";
+
+// Serialize ECF_FETCH execution to avoid concurrent updates of the same wrapper repository.
+static std::mutex ecf_fetch_mutex;
 
 static void vector_to_string(const std::vector<std::string>& vec, std::string& str) {
     // Determine size of string, to avoid reallocation
@@ -126,8 +130,7 @@ void EcfFile::manual(std::string& theManual) {
     }
 
     // expand all %includes this will expand %includenopp by enclosing in %nopp %end, will populate jobLines_
-    PreProcessor data(this, "EcfFile::manual:");
-    data.preProcess(lines);
+    preprocess_with_ecf_fetch_retry(lines, "EcfFile::manual:");
 
     // perform variable sub's but don't error if failure
     try {
@@ -255,8 +258,7 @@ void EcfFile::script(std::string& theScript) const {
 
 void EcfFile::pre_process_user_file(std::vector<std::string>& user_edit_file, std::string& pre_processed_file) {
     // expand all %includes this will expand %includenopp by enclosing in %nopp %end, will populate jobLines_
-    PreProcessor data(this, "EcfFile::pre_process_user_file");
-    data.preProcess(user_edit_file);
+    preprocess_with_ecf_fetch_retry(user_edit_file, "EcfFile::pre_process_user_file");
 
     remove_comment_manual_and_nopp_tokens();
 
@@ -277,8 +279,7 @@ void EcfFile::pre_process(std::string& pre_processed_file) {
     }
 
     // expand all %includes this will expand %includenopp by enclosing in %nopp %end, will populate jobLines_
-    PreProcessor data(this, "EcfFile::pre_process");
-    data.preProcess(lines);
+    preprocess_with_ecf_fetch_retry(lines, "EcfFile::pre_process");
 
     /// Find Used variables, *after* all %includes expanded, can throw std::runtime_error
     get_used_variables(pre_processed_file);
@@ -299,8 +300,7 @@ void EcfFile::edit_used_variables(std::string& return_script_with_used_variables
     vector_to_string(lines, script);
 
     // expand all %includes
-    PreProcessor data(this, "EcfFile::edit_used_variables");
-    data.preProcess(lines);
+    preprocess_with_ecf_fetch_retry(lines, "EcfFile::edit_used_variables");
 
     /// Find Used variables, *after* all %includes expanded, Can throw std::runtime_error
     get_used_variables(return_script_with_used_variables);
@@ -342,9 +342,7 @@ const std::string& EcfFile::create_job(JobsParam& jobsParam) {
         }
 
         // expand all %includes this will expand %includenopp by enclosing in %nopp %end
-
-        PreProcessor data(this, "EcfFile::create_job");
-        data.preProcess(lines);
+        preprocess_with_ecf_fetch_retry(lines, "EcfFile::create_job");
     }
 
 #ifdef DEBUG_PRE_PROCESS_OUTPUT
@@ -572,6 +570,77 @@ bool EcfFile::open_script_file(const std::string& file_or_cmd,
         }
     }
     return true;
+}
+
+void EcfFile::preprocess_with_ecf_fetch_retry(std::vector<std::string>& script_lines, const char* error_context) {
+    auto run_preprocessor = [&]() {
+        PreProcessor data(this, error_context);
+        data.preProcess(script_lines);
+    };
+
+    try {
+        run_preprocessor();
+        return;
+    }
+    catch (const std::runtime_error& first_error) {
+        std::string first_error_msg = first_error.what();
+        if (first_error_msg.find("Could not open include file:") == std::string::npos) {
+            throw;
+        }
+
+        std::string ecf_fetch_cmd;
+        node_->findParentVariableValue(ecf::environment::ECF_FETCH, ecf_fetch_cmd);
+        if (ecf_fetch_cmd.empty()) {
+            throw;
+        }
+
+        if (!node_->variableSubstitution(ecf_fetch_cmd)) {
+            std::stringstream ss;
+            ss << first_error_msg << "\nECF_FETCH(" << ecf_fetch_cmd
+               << ") defined, but variable substitution has failed.";
+            throw std::runtime_error(ss.str());
+        }
+
+        // Concurrency guard: avoid simultaneous fetch operations racing on the same wrappers repository.
+        std::lock_guard<std::mutex> fetch_lock(ecf_fetch_mutex);
+
+        // Another task may have fetched wrappers while we were waiting for the lock.
+        // Retry preprocessing first and avoid a redundant fetch if includes are now present.
+        include_file_cache_.clear();
+        file_stat_cache_.clear();
+        jobLines_.clear();
+        try {
+            run_preprocessor();
+            return;
+        }
+        catch (...) {
+        }
+
+        std::vector<std::string> fetch_output;
+        std::string fetch_error;
+        if (!do_popen(ecf_fetch_cmd, EcfFile::SCRIPT, fetch_output, fetch_error)) {
+            std::stringstream ss;
+            ss << first_error_msg << "\nECF_FETCH command failed while resolving missing include file(s): "
+               << fetch_error;
+            throw std::runtime_error(ss.str());
+        }
+
+        // The fetch command can add or update include files, so invalidate caches before retrying.
+        include_file_cache_.clear();
+        file_stat_cache_.clear();
+        jobLines_.clear();
+
+        try {
+            run_preprocessor();
+        }
+        catch (const std::runtime_error& retry_error) {
+            std::stringstream ss;
+            ss << retry_error.what()
+               << "\nECF_FETCH command was executed but include preprocessing still failed. Command: "
+               << ecf_fetch_cmd;
+            throw std::runtime_error(ss.str());
+        }
+    }
 }
 
 #define USE_INCLUDE_CACHE 1

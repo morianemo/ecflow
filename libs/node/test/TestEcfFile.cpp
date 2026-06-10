@@ -10,6 +10,9 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <cstdlib>
+
+#include <sys/stat.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -29,6 +32,10 @@
 
 using namespace std;
 using namespace ecf;
+
+static bool run_shell_cmd(const std::string& cmd) {
+    return std::system(cmd.c_str()) == 0;
+}
 
 boost::test_tools::assertion_result is_testing_on_cray([[maybe_unused]] boost::unit_test::test_unit_id id) {
     return ecf::environment::has("ECFLOW_CRAY_BATCH");
@@ -1444,6 +1451,247 @@ static void basic_test_template(const std::string& test_name,
 
     /// Remove all the generated files
     fs::remove_all(ecf_home + suite->absNodePath());
+}
+
+BOOST_AUTO_TEST_CASE(test_missing_include_triggers_ECF_FETCH) {
+    ECF_NAME_THIS_TEST();
+
+    if (ecf::environment::has("ECFLOW_CRAY_BATCH")) {
+        cout << " **** SKIPPING test, until HPC team can fix File::createMissingDirectories.(like mkdir -p)  *****\n";
+        return;
+    }
+
+    Defs theDefs;
+    suite_ptr suite = theDefs.add_suite(Pid::unique_name("test_missing_include_triggers_ECF_FETCH"));
+    task_ptr task   = suite->add_task("t1");
+
+    std::string ecf_home =
+        File::test_data("libs/node/test/data", "libs/node") + "/" + Pid::unique_name("ecf_fetch_home");
+    theDefs.server_state().add_or_update_user_variables(ecf::environment::ECF_HOME, ecf_home);
+
+    std::string include_dir      = ecf_home + "/includes_fetch";
+    std::string fetch_src_dir    = ecf_home + "/fetch_src";
+    std::string existing_header  = include_dir + "/int1060_existing_wrapper.h";
+    std::string missing_header   = include_dir + "/int1060_missing_wrapper.h";
+    std::string fetch_src_header = fetch_src_dir + "/int1060_missing_wrapper.h";
+
+    suite->addVariable(Variable(ecf::environment::ECF_INCLUDE, include_dir));
+    suite->addVariable(Variable(ecf::environment::ECF_FETCH, "cp " + fetch_src_header + " " + missing_header));
+
+    theDefs.beginAll();
+
+    string errormsg;
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(existing_header), "Could not create missing dir\n");
+    BOOST_CHECK_MESSAGE(File::create(existing_header, "#existing_wrapper", errormsg), errormsg);
+
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(fetch_src_header), "Could not create missing dir\n");
+    BOOST_CHECK_MESSAGE(File::create(fetch_src_header, "#missing_wrapper", errormsg), errormsg);
+    BOOST_CHECK_MESSAGE(!fs::exists(missing_header), "Expected missing header to be absent before fetch");
+
+    string ecf_file_location = ecf_home + task->absNodePath() + File::ECF_EXTN();
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(ecf_file_location), "Could not create missing dir\n");
+
+    string ecf_file;
+    ecf_file += "%include <" + existing_header + ">\n";
+    ecf_file += "%include <" + missing_header + ">\n";
+    ecf_file += "#body\n";
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(ecf_file_location, ecf_file, errormsg), errormsg);
+    BOOST_CHECK_MESSAGE(fs::exists(ecf_file_location), "Expected File " << ecf_file_location << " to exist");
+
+    task->update_generated_variables();
+
+    EcfFile ecfFile(task.get(), ecf_file_location);
+    JobsParam jobsParam(true); // spawn_jobs = false
+    BOOST_REQUIRE_NO_THROW(ecfFile.create_job(jobsParam));
+
+    string job_file_location = ecf_home + task->absNodePath() + File::JOB_EXTN() + task->tryNo();
+    BOOST_CHECK_MESSAGE(fs::exists(job_file_location), "Expected File " << job_file_location << " to exist");
+
+    std::string job_file_contents;
+    BOOST_CHECK_MESSAGE(File::open(job_file_location, job_file_contents),
+                        "Could not open job file " << job_file_location << " (" << strerror(errno) << ")");
+
+    BOOST_CHECK_MESSAGE(job_file_contents.find("#body") != std::string::npos,
+                        "Expected job body to be present after preprocessing, but found \n'" << job_file_contents
+                                                                                              << "'");
+
+    fs::remove_all(ecf_home);
+}
+
+BOOST_AUTO_TEST_CASE(test_ECF_FETCH_ignored_once_wrappers_present) {
+    ECF_NAME_THIS_TEST();
+
+    if (ecf::environment::has("ECFLOW_CRAY_BATCH")) {
+        cout << " **** SKIPPING test, until HPC team can fix File::createMissingDirectories.(like mkdir -p)  *****\n";
+        return;
+    }
+
+    Defs theDefs;
+    suite_ptr suite = theDefs.add_suite(Pid::unique_name("test_ECF_FETCH_ignored_once_wrappers_present"));
+    task_ptr task   = suite->add_task("t1");
+
+    std::string ecf_home =
+        File::test_data("libs/node/test/data", "libs/node") + "/" + Pid::unique_name("ecf_fetch_home");
+    theDefs.server_state().add_or_update_user_variables(ecf::environment::ECF_HOME, ecf_home);
+
+    std::string include_dir      = ecf_home + "/includes_fetch";
+    std::string fetch_src_dir    = ecf_home + "/fetch_src";
+    std::string fetch_script     = ecf_home + "/fetch_should_not_run.sh";
+    std::string existing_header  = include_dir + "/int1060_existing_wrapper.h";
+    std::string missing_header   = include_dir + "/int1060_missing_wrapper.h";
+
+    suite->addVariable(Variable(ecf::environment::ECF_INCLUDE, include_dir));
+    suite->addVariable(
+        Variable(ecf::environment::ECF_FETCH, "sh " + fetch_script));
+
+    theDefs.beginAll();
+
+    string errormsg;
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(existing_header), "Could not create missing dir\n");
+    BOOST_CHECK_MESSAGE(File::create(existing_header, "#existing_wrapper", errormsg), errormsg);
+
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(missing_header, "#missing_wrapper", errormsg), errormsg);
+
+    std::string fetch_script_content;
+    fetch_script_content += "#!/bin/sh\n";
+    fetch_script_content += "set -eu\n";
+    fetch_script_content += "exit 99\n";
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(fetch_script, fetch_script_content, errormsg), errormsg);
+    BOOST_CHECK_MESSAGE(chmod(fetch_script.c_str(), 0755) == 0, "Could not make fetch script executable");
+
+    std::string ecf_file_location = ecf_home + task->absNodePath() + File::ECF_EXTN();
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(ecf_file_location), "Could not create missing dir\n");
+
+    string ecf_file;
+    ecf_file += "%include <" + existing_header + ">\n";
+    ecf_file += "%include <" + missing_header + ">\n";
+    ecf_file += "#body\n";
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(ecf_file_location, ecf_file, errormsg), errormsg);
+
+    task->update_generated_variables();
+
+    EcfFile ecfFile(task.get(), ecf_file_location);
+    JobsParam jobsParam(true); // spawn_jobs = false
+    BOOST_REQUIRE_NO_THROW(ecfFile.create_job(jobsParam));
+
+    fs::remove_all(ecf_home);
+}
+
+BOOST_AUTO_TEST_CASE(test_missing_wrappers_from_git_repo_with_fetch_lock) {
+    ECF_NAME_THIS_TEST();
+
+    if (ecf::environment::has("ECFLOW_CRAY_BATCH")) {
+        cout << " **** SKIPPING test, until HPC team can fix File::createMissingDirectories.(like mkdir -p)  *****\n";
+        return;
+    }
+
+    if (!run_shell_cmd("git --version >/dev/null 2>&1")) {
+        cout << " **** SKIPPING test, git is not available *****\n";
+        return;
+    }
+
+    Defs theDefs;
+    suite_ptr suite = theDefs.add_suite(Pid::unique_name("test_missing_wrappers_from_git_repo_with_fetch_lock"));
+    task_ptr task   = suite->add_task("t1");
+
+    std::string ecf_home =
+        File::test_data("libs/node/test/data", "libs/node") + "/" + Pid::unique_name("ecf_fetch_home");
+    theDefs.server_state().add_or_update_user_variables(ecf::environment::ECF_HOME, ecf_home);
+
+    std::string suite_root   = ecf_home + "/fetch_suite";
+    std::string include_dir  = suite_root + "/includes_git_fetch";
+    std::string repo_dir     = suite_root + "/wrappers_repo";
+    std::string fetch_script = suite_root + "/fetch_wrappers.sh";
+    std::string fetch_lock   = suite_root + "/.ecf_fetch.lock";
+
+    suite->addVariable(Variable(ecf::environment::ECF_INCLUDE, include_dir));
+    suite->addVariable(Variable(ecf::environment::ECF_FETCH,
+                                "sh " + fetch_script + " " + repo_dir + " " + include_dir + " " + fetch_lock));
+
+    theDefs.beginAll();
+
+    string errormsg;
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(repo_dir + "/aqc.ecf"), "Could not create missing dir\n");
+    BOOST_CHECK_MESSAGE(File::create(repo_dir + "/aqc.ecf", "aqc_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(repo_dir + "/model.ecf", "model_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(repo_dir + "/postproc.ecf", "postproc_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(repo_dir + "/head.h", "head_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(repo_dir + "/tail.h", "tail_wrapper", errormsg), errormsg);
+
+    BOOST_CHECK_MESSAGE(run_shell_cmd("git -C " + repo_dir + " init -q"), "Failed to init git repo");
+    BOOST_CHECK_MESSAGE(run_shell_cmd("git -C " + repo_dir + " config user.email ecflow@test.invalid"),
+                        "Failed to configure git user.email");
+    BOOST_CHECK_MESSAGE(run_shell_cmd("git -C " + repo_dir + " config user.name ecflow-test"),
+                        "Failed to configure git user.name");
+    BOOST_CHECK_MESSAGE(run_shell_cmd("git -C " + repo_dir + " add aqc.ecf model.ecf postproc.ecf head.h tail.h"),
+                        "Failed to add wrapper files");
+    BOOST_CHECK_MESSAGE(run_shell_cmd("git -C " + repo_dir + " commit -q -m initial"),
+                        "Failed to commit wrapper files");
+
+    std::string fetch_script_content;
+    fetch_script_content += "#!/bin/sh\n";
+    fetch_script_content += "set -eu\n";
+    fetch_script_content += "repo=\"$1\"\n";
+    fetch_script_content += "dest=\"$2\"\n";
+    fetch_script_content += "lock=\"${3:-$dest/.ecf_fetch.lock}\"\n";
+    fetch_script_content += "while ! mkdir \"$lock\" 2>/dev/null; do sleep 1; done\n";
+    fetch_script_content += "trap 'rmdir \"$lock\"' EXIT\n";
+    fetch_script_content += "git -C \"$repo\" archive --format=tar HEAD aqc.ecf model.ecf postproc.ecf head.h tail.h | tar -xf - -C \"$dest\"\n";
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(fetch_script, fetch_script_content, errormsg), errormsg);
+    BOOST_CHECK_MESSAGE(chmod(fetch_script.c_str(), 0755) == 0, "Could not make fetch script executable");
+
+    // Gray zone: some wrappers are already present, only postproc.ecf is missing.
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(include_dir + "/aqc.ecf"), "Could not create missing dir\n");
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(include_dir + "/aqc.ecf", "aqc_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(include_dir + "/model.ecf", "model_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(include_dir + "/head.h", "head_wrapper", errormsg), errormsg);
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(include_dir + "/tail.h", "tail_wrapper", errormsg), errormsg);
+    BOOST_CHECK_MESSAGE(!fs::exists(include_dir + "/postproc.ecf"), "postproc.ecf should be missing before fetch");
+
+    std::string ecf_file_location = ecf_home + task->absNodePath() + File::ECF_EXTN();
+    BOOST_CHECK_MESSAGE(File::createMissingDirectories(ecf_file_location), "Could not create missing dir\n");
+
+    std::string ecf_file;
+    ecf_file += "%include <" + include_dir + "/head.h>\n";
+    ecf_file += "%include <" + include_dir + "/aqc.ecf>\n";
+    ecf_file += "%include <" + include_dir + "/model.ecf>\n";
+    ecf_file += "%include <" + include_dir + "/postproc.ecf>\n";
+    ecf_file += "%include <" + include_dir + "/tail.h>\n";
+    ecf_file += "job_body\n";
+    errormsg.clear();
+    BOOST_CHECK_MESSAGE(File::create(ecf_file_location, ecf_file, errormsg), errormsg);
+
+    task->update_generated_variables();
+
+    EcfFile ecfFile(task.get(), ecf_file_location);
+    JobsParam jobsParam(true); // spawn_jobs = false
+    BOOST_REQUIRE_NO_THROW(ecfFile.create_job(jobsParam));
+
+    std::string job_file_location = ecf_home + task->absNodePath() + File::JOB_EXTN() + task->tryNo();
+    BOOST_CHECK_MESSAGE(fs::exists(job_file_location), "Expected File " << job_file_location << " to exist");
+
+    std::string job_file_contents;
+    BOOST_CHECK_MESSAGE(File::open(job_file_location, job_file_contents),
+                        "Could not open job file " << job_file_location << " (" << strerror(errno) << ")");
+
+    BOOST_CHECK_MESSAGE(job_file_contents.find("job_body") != std::string::npos,
+                        "Expected job body in generated job");
+
+    fs::remove_all(ecf_home);
 }
 
 BOOST_AUTO_TEST_CASE(test_includeonce) {
