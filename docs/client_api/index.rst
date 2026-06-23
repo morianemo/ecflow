@@ -329,6 +329,10 @@ The list of commands, amongst other details, can be displayed by using the optio
       - :term:`user command`
       - Terminate the server.
 
+    * - :ref:`undo_cli`
+      - :term:`user command`
+      - List, apply, or clear server-side undo records.
+
     * - :ref:`version_cli` 
       - :term:`user command`
       - Show ecflow client version number, and version of the boost library used
@@ -486,6 +490,7 @@ The list of commands, amongst other details, can be displayed by using the optio
     sync_clock <api/sync_clock.rst>
     sync_full <api/sync_full.rst>
     terminate <api/terminate.rst>
+    undo <api/undo.rst>
     version <api/version.rst>
     wait <api/wait.rst>
     why <api/why.rst>

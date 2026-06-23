@@ -13,5 +13,6 @@ Running ecFlow
    time_critical_tasks
    running_tasks_on_remote_systems
    moving_suites_between_ecflow_servers
+   undo_revert_v1
    debugging_definition_files
    debugging_ecflow_scripts

@@ -91,6 +91,8 @@ User Commands
 
 - :code:`AlterCmd{}`
 
+- :code:`UndoCmd{}`
+
 - :code:`QueryCmd{}`
 
 - :code:`PlugCmd{}`

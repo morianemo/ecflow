@@ -20,6 +20,7 @@ General
 - **Feature** enable support for RepeatDateTimeList :jiraissue:`ECFLOW-2080`
 - **Feature** enable support for Debian 13 (+ .deb package) :jiraissue:`ECFLOW-2082`
 - **Feature** Enable Repeat.current_index()/_value() in Python API :jiraissue:`ECFLOW-2084`
+- **Feature** add V1 server-side undo/revert support for selected alter operations (list/apply/clear via :code:`--undo`)
 
 - **Improvement** review LICENSE + NOTICE content :jiraissue:`ECFLOW-2088`
 - **Improvement** enable support for compilers GNU GCC 15.2/Intel 2025.3.1 :jiraissue:`ECFLOW-2078/ECFLOW-2079`
@@ -43,3 +44,4 @@ ecFlowUI
 --------
 
 - **Fix** correct intermittent :code:`ecflow_ui` crash :jiraissue:`ECFLOW-2090`
+- **Feature** add Undo Info Panel tab with undo availability/blocking indicators and copy/run/details actions
