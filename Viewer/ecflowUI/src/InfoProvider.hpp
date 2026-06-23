@@ -126,4 +126,19 @@ public:
     explicit WhyProvider(InfoPresenter* owner);
 };
 
+class UndoProvider : public InfoProvider {
+public:
+    explicit UndoProvider(InfoPresenter* owner);
+
+    void setStatusFilter(const std::string& status_filter);
+
+    void visit(VInfoServer* info) override;
+    void visit(VInfoNode* info) override;
+
+private:
+    void requestForPath(ServerHandler* server, const std::string& path_prefix);
+
+    std::string status_filter_{"all"};
+};
+
 #endif /* ecflow_viewer_InfoProvider_HPP */

@@ -722,6 +722,9 @@ void ServerHandler::run(VTask_ptr task) {
     }
 
     switch (task->type()) {
+        case VTask::CommandTask:
+            comQueue_->addTask(task);
+            break;
         case VTask::ScriptTask:
             return script(task);
             break;
@@ -1198,6 +1201,8 @@ void ServerHandler::clientTaskFinished(VTask_ptr task, const ServerReply& server
 
             // CommandTask silently performs sync_local().
             case VTask::CommandTask: {
+                task->reply()->setText(serverReply.get_string());
+                task->reply()->setTextVec(serverReply.get_string_vec());
                 updateRefreshTimer();
                 break;
             }

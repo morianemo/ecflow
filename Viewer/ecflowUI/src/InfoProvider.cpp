@@ -18,6 +18,7 @@
 #include "ServerHandler.hpp"
 #include "VNode.hpp"
 #include "VReply.hpp"
+#include "ecflow/base/UndoTextFormat.hpp"
 #include "ecflow/node/EcfFile.hpp"
 #include "ecflow/node/Submittable.hpp"
 
@@ -365,4 +366,50 @@ ZombieProvider::ZombieProvider(InfoPresenter* owner)
 
 WhyProvider::WhyProvider(InfoPresenter* owner)
     : InfoProvider(owner, VTask::WhySyncTask) {
+}
+
+UndoProvider::UndoProvider(InfoPresenter* owner)
+    : InfoProvider(owner, VTask::CommandTask) {
+}
+
+void UndoProvider::setStatusFilter(const std::string& status_filter) {
+    if (status_filter == "all") {
+        status_filter_ = "all";
+    }
+    else {
+        status_filter_ = "available";
+    }
+}
+
+void UndoProvider::visit(VInfoServer* info) {
+    reply_->reset();
+
+    if (!info->server()) {
+        owner_->infoFailed(reply_);
+        return;
+    }
+
+    requestForPath(info->server(), std::string());
+}
+
+void UndoProvider::visit(VInfoNode* info) {
+    reply_->reset();
+
+    if (!info->node() || !info->server()) {
+        owner_->infoFailed(reply_);
+        return;
+    }
+
+    requestForPath(info->server(), info->node()->absNodePath());
+}
+
+void UndoProvider::requestForPath(ServerHandler* server, const std::string& path_prefix) {
+    if (!server) {
+        owner_->infoFailed(reply_);
+        return;
+    }
+
+    task_ = VTask::create(VTask::CommandTask, this);
+    task_->commandAsStr(ecf::build_undo_list_command(path_prefix, status_filter_));
+    server->run(task_);
 }

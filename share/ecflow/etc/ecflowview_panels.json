@@ -114,6 +114,16 @@
              "visible_for" : "server"
              
         },  
+
+        {
+            "name"    : "undo",
+            "label"   : "Undo",
+            "icon"    : "edit.svg",
+            "dock_icon": "edit.svg",
+            "show"    : "toolbar",
+            "button_tooltip" : "Open <b>undo</b> tab in a new Info Panel dialog",
+            "visible_for" : "server or node"
+        },
         
         {
         	"name"    : "message",

@@ -208,6 +208,7 @@ set(viewer_srcs
   TriggerTextWidget.hpp
   TriggerViewDelegate.hpp
   TriggeredScanner.hpp
+  UndoItemWidget.hpp
   UiLogS.hpp
   UpdateTimer.hpp
   VAttribute.hpp
@@ -486,6 +487,7 @@ set(viewer_srcs
   TriggerTableWidget.cpp
   TriggerViewDelegate.cpp
   TriggeredScanner.cpp  
+  UndoItemWidget.cpp
   UiLogS.cpp
   UpdateTimer.cpp
   VAttribute.cpp
@@ -684,6 +686,7 @@ set(viewer_moc_files
   TriggerTableView.hpp
   TriggerTableWidget.hpp
   TriggeredScanner.hpp
+  UndoItemWidget.hpp
   VariableEditor.hpp
   VariableItemWidget.hpp
   VariableModel.hpp
