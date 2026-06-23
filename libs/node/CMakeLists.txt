@@ -56,6 +56,7 @@ set(test_srcs
   test/TestVariableInheritance.cpp
   test/TestVariableSubstitution.cpp
   test/TestVariableSubstitutionDefs.cpp
+  test/TestUndoStore.cpp
   test/TestZombies.cpp
 )
 

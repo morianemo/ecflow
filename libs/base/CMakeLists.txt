@@ -37,6 +37,7 @@ set(test_srcs
   test/TestSSyncCmdOrder.cpp
   test/TestSSyncCmd_CH1.cpp
   test/TestStatsCmd.cpp
+  test/TestUndoCmd.cpp
 )
 
 ecbuild_add_test(

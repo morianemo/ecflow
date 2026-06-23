@@ -1165,3 +1165,10 @@ CtsApi::query(const std::string& query_type, const std::string& path_to_attribut
 const char* CtsApi::queryArg() {
     return "query";
 }
+
+// --------------------------------------------------------------------
+// Undo
+// --------------------------------------------------------------------
+const char* CtsApi::undo_arg() {
+    return "undo";
+}

@@ -52,6 +52,7 @@
 #include "ecflow/base/cts/user/ServerVersionCmd.hpp"
 #include "ecflow/base/cts/user/ShowCmd.hpp"
 #include "ecflow/base/cts/user/ZombieCmd.hpp"
+#include "ecflow/base/cts/user/UndoCmd.hpp"
 #include "ecflow/server/BaseServer.hpp"
 
 namespace ecf {
@@ -435,6 +436,20 @@ struct Authoriser<QueryCmd>
 };
 
 template <>
+struct Authoriser<UndoCmd>
+{
+    static authorisation_t accept(const UndoCmd& command, AbstractServer& server) {
+        return allows_as_per_read_write_rules(command, server);
+    }
+
+    static void paths(const UndoCmd& command, std::vector<std::string>& paths) {
+        if (!command.path_prefix().empty()) {
+            paths.push_back(command.path_prefix());
+        }
+    }
+};
+
+template <>
 struct Authoriser<ReplaceNodeCmd>
 {
     static authorisation_t accept(const ReplaceNodeCmd& command, AbstractServer& server) {
@@ -552,6 +567,7 @@ struct Authoriser<GroupCTSCmd>
                           RunNodeCmd,
                           ServerVersionCmd,
                           ShowCmd,
+                          UndoCmd,
                           ZombieCmd>;
 
     static authorisation_t accept(const GroupCTSCmd& command, AbstractServer& server) {

@@ -120,6 +120,7 @@ set(srcs
   base/src/ecflow/base/cts/user/ServerVersionCmd.hpp
   base/src/ecflow/base/cts/user/ShowCmd.hpp
   base/src/ecflow/base/cts/user/UserCmd.hpp
+  base/src/ecflow/base/cts/user/UndoCmd.hpp
   base/src/ecflow/base/cts/user/ZombieCmd.hpp
   base/src/ecflow/base/stc/BlockClientZombieCmd.hpp
   base/src/ecflow/base/stc/DefsCache.hpp
@@ -199,6 +200,7 @@ set(srcs
   base/src/ecflow/base/cts/user/ServerVersionCmd.cpp
   base/src/ecflow/base/cts/user/ShowCmd.cpp
   base/src/ecflow/base/cts/user/UserCmd.cpp
+  base/src/ecflow/base/cts/user/UndoCmd.cpp
   base/src/ecflow/base/cts/user/ZombieCmd.cpp
   base/src/ecflow/base/stc/BlockClientZombieCmd.cpp
   base/src/ecflow/base/stc/DefsCache.cpp
@@ -381,6 +383,8 @@ set(srcs
   node/src/ecflow/node/System.hpp
   node/src/ecflow/node/Task.hpp
   node/src/ecflow/node/TaskScriptGenerator.hpp
+  node/src/ecflow/node/UndoRecord.hpp
+  node/src/ecflow/node/UndoStore.hpp
   node/src/ecflow/node/move_peer.hpp
   node/src/ecflow/node/formatter/AvisoFormatter.hpp
   node/src/ecflow/node/formatter/DefsWriter.hpp
@@ -467,6 +471,8 @@ set(srcs
   node/src/ecflow/node/System.cpp
   node/src/ecflow/node/Task.cpp
   node/src/ecflow/node/TaskScriptGenerator.cpp
+  node/src/ecflow/node/UndoRecord.cpp
+  node/src/ecflow/node/UndoStore.cpp
   node/src/ecflow/node/formatter/DefsWriter.cpp
   node/src/ecflow/node/parser/AutoArchiveParser.cpp
   node/src/ecflow/node/parser/AutoCancelParser.cpp

@@ -280,6 +280,7 @@ public:
     static const char* alterArg();
     static const char* edit_script_arg();
     static const char* queryArg();
+    static const char* undo_arg(); ///< "undo"
 };
 
 #endif /* ecflow_base_cts_user_CtsApi_HPP */

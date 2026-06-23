@@ -1395,8 +1395,10 @@ void Defs::clear() {
     state_.setState(NState::UNKNOWN);
     edit_history_.clear();
     save_edit_history_ = false;
+    undo_store_.clear();
     Ecf::incr_modify_change_no();
 }
+
 
 bool Defs::checkInvariants(std::string& errorMsg) const {
     for (const auto& s : suiteVec_) {
@@ -1833,6 +1835,19 @@ void Defs::clear_edit_history() {
     edit_history_.clear();
 }
 
+// ============================================================
+// Undo log API
+// ============================================================
+
+uint64_t Defs::append_undo_record(ecf::UndoRecord record) {
+    return undo_store_.append(std::move(record));
+}
+
+void Defs::clear_undo_records() {
+    undo_store_.clear();
+}
+
+
 const std::vector<std::string>& Defs::get_edit_history(const std::string& path) const {
     auto i = edit_history_.find(path);
     if (i != edit_history_.end()) {
@@ -1991,6 +2006,10 @@ void Defs::serialize(Archive& ar, std::uint32_t const version) {
     // only save the edit history when check pointing.
     CEREAL_OPTIONAL_NVP(
         ar, edit_history_, [this]() { return save_edit_history_ && !edit_history_.empty(); }); // conditionally save
+
+    // save undo store when check pointing (same gate as edit history)
+    CEREAL_OPTIONAL_NVP(
+        ar, undo_store_, [this]() { return save_edit_history_ && !undo_store_.empty(); }); // conditionally save
 
     if (Archive::is_loading::value) {
         size_t vec_size = suiteVec_.size();

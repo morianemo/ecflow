@@ -22,6 +22,7 @@
 #include "ecflow/base/AuthorisationDetails.hpp"
 #include "ecflow/base/cts/user/CtsApi.hpp"
 #include "ecflow/core/Converter.hpp"
+#include "ecflow/core/Ecf.hpp"
 #include "ecflow/core/Enumerate.hpp"
 #include "ecflow/core/Environment.hpp"
 #include "ecflow/core/Extract.hpp"
@@ -37,10 +38,206 @@
 #include "ecflow/node/Node.hpp"
 #include "ecflow/node/Suite.hpp"
 #include "ecflow/node/SuiteChanged.hpp"
+#include "ecflow/node/UndoRecord.hpp"
+#include "ecflow/node/UndoStore.hpp"
 #include "ecflow/node/parser/AvisoParser.hpp"
 #include "ecflow/node/parser/MirrorParser.hpp"
 
 using namespace ecf;
+
+// ================================================================== //
+// Undo record helpers (file-local)
+// ================================================================== //
+namespace {
+
+/// Captures the pre-mutation attribute state for reversible AlterCmd operations.
+/// Returns true if the operation is supported for undo; sets op_kind_out and before_fp_out.
+bool capture_undo_before(const AlterCmd& cmd,
+                         const Node&     node,
+                         UndoRecord::OpKind& op_kind_out,
+                         std::string&        before_fp_out) {
+    const auto del  = cmd.delete_attr_type();
+    const auto chg  = cmd.change_attr_type();
+    const auto add  = cmd.add_attr_type();
+    const auto& nm  = cmd.name();
+
+    if (del == AlterCmd::DEL_VARIABLE && !nm.empty()) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_DELETE_VARIABLE;
+        node.findVariableValue(nm, before_fp_out);
+        return true;
+    }
+    if (chg == AlterCmd::VARIABLE) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_CHANGE_VARIABLE;
+        node.findVariableValue(nm, before_fp_out);
+        return true;
+    }
+    if (add == AlterCmd::ADD_VARIABLE) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_ADD_VARIABLE;
+        before_fp_out = ""; // variable did not exist before add
+        return true;
+    }
+    if (chg == AlterCmd::TRIGGER) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_CHANGE_TRIGGER;
+        before_fp_out = node.basicTriggerExpression();
+        return true;
+    }
+    if (del == AlterCmd::DEL_TRIGGER) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_DELETE_TRIGGER;
+        before_fp_out = node.basicTriggerExpression();
+        return true;
+    }
+    if (chg == AlterCmd::COMPLETE) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_CHANGE_COMPLETE;
+        before_fp_out = node.basicCompleteExpression();
+        return true;
+    }
+    if (del == AlterCmd::DEL_COMPLETE) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_DELETE_COMPLETE;
+        before_fp_out = node.basicCompleteExpression();
+        return true;
+    }
+    if (chg == AlterCmd::LABEL) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_CHANGE_LABEL;
+        node.getLabelValue(nm, before_fp_out);
+        return true;
+    }
+    if (add == AlterCmd::ADD_LABEL) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_ADD_LABEL;
+        before_fp_out = "";
+        return true;
+    }
+    if (del == AlterCmd::DEL_LABEL && !nm.empty()) {
+        op_kind_out  = UndoRecord::OpKind::ALTER_DELETE_LABEL;
+        node.getLabelValue(nm, before_fp_out);
+        return true;
+    }
+    return false;
+}
+
+/// Builds and appends an undo record after a successful mutation.
+/// before_fp: the attribute value captured BEFORE the mutation.
+/// The post-mutation fingerprint (current value) is re-read inside this function.
+void append_undo_record(const AlterCmd&     cmd,
+                        const Node&         node,
+                        Defs&               defs,
+                        UndoRecord::OpKind  op_kind,
+                        const std::string&  before_fp,
+                        const std::string&  path,
+                        const std::string&  source_cmd_str) {
+    const auto& nm  = cmd.name();
+
+    UndoRecord r;
+    r.timestamp_utc    = Log::instance()->get_cached_time_stamp();
+    r.user             = cmd.user();
+    r.host             = cmd.hostname();
+    r.source_cmd       = source_cmd_str;
+    r.op_kind          = op_kind;
+    r.target_path      = path;
+    r.target_name      = nm;
+    r.modify_change_no = Ecf::modify_change_no();
+
+    // Post-mutation attribute fingerprint (current state after alter).
+    switch (op_kind) {
+        case UndoRecord::OpKind::ALTER_ADD_VARIABLE:
+        case UndoRecord::OpKind::ALTER_CHANGE_VARIABLE:
+        case UndoRecord::OpKind::ALTER_DELETE_VARIABLE:
+            node.findVariableValue(nm, r.attr_fingerprint);
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_TRIGGER:
+        case UndoRecord::OpKind::ALTER_DELETE_TRIGGER:
+            r.attr_fingerprint = node.basicTriggerExpression();
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_COMPLETE:
+        case UndoRecord::OpKind::ALTER_DELETE_COMPLETE:
+            r.attr_fingerprint = node.basicCompleteExpression();
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_LABEL:
+        case UndoRecord::OpKind::ALTER_ADD_LABEL:
+        case UndoRecord::OpKind::ALTER_DELETE_LABEL:
+            node.getLabelValue(nm, r.attr_fingerprint);
+            break;
+    }
+
+    // Build structured inverse fields.
+    // Convention for trigger/complete: if before_fp is empty the node had no
+    // expression before, so the inverse is a delete; otherwise a change.
+    switch (op_kind) {
+        case UndoRecord::OpKind::ALTER_ADD_VARIABLE:
+            r.inv_alter_kind = "delete";
+            r.inv_attr_type  = "variable";
+            r.inv_name       = nm;
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_VARIABLE:
+            r.inv_alter_kind = "change";
+            r.inv_attr_type  = "variable";
+            r.inv_name       = nm;
+            r.inv_value      = before_fp;
+            break;
+        case UndoRecord::OpKind::ALTER_DELETE_VARIABLE:
+            r.inv_alter_kind = "add";
+            r.inv_attr_type  = "variable";
+            r.inv_name       = nm;
+            r.inv_value      = before_fp;
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_TRIGGER:
+            if (before_fp.empty()) {
+                r.inv_alter_kind = "delete";
+                r.inv_attr_type  = "trigger";
+            } else {
+                r.inv_alter_kind = "change";
+                r.inv_attr_type  = "trigger";
+                r.inv_name       = before_fp;
+            }
+            break;
+        case UndoRecord::OpKind::ALTER_DELETE_TRIGGER:
+            r.inv_alter_kind = "change";
+            r.inv_attr_type  = "trigger";
+            r.inv_name       = before_fp; // the old expression
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_COMPLETE:
+            if (before_fp.empty()) {
+                r.inv_alter_kind = "delete";
+                r.inv_attr_type  = "complete";
+            } else {
+                r.inv_alter_kind = "change";
+                r.inv_attr_type  = "complete";
+                r.inv_name       = before_fp;
+            }
+            break;
+        case UndoRecord::OpKind::ALTER_DELETE_COMPLETE:
+            r.inv_alter_kind = "change";
+            r.inv_attr_type  = "complete";
+            r.inv_name       = before_fp;
+            break;
+        case UndoRecord::OpKind::ALTER_ADD_LABEL:
+            r.inv_alter_kind = "delete";
+            r.inv_attr_type  = "label";
+            r.inv_name       = nm;
+            break;
+        case UndoRecord::OpKind::ALTER_CHANGE_LABEL:
+            r.inv_alter_kind = "change";
+            r.inv_attr_type  = "label";
+            r.inv_name       = nm;
+            r.inv_value      = before_fp;
+            break;
+        case UndoRecord::OpKind::ALTER_DELETE_LABEL:
+            r.inv_alter_kind = "add";
+            r.inv_attr_type  = "label";
+            r.inv_name       = nm;
+            r.inv_value      = before_fp;
+            break;
+    }
+
+    // Human-readable display string for the UI.
+    r.inverse_cmd = "ecflow_client --alter=" + r.inv_alter_kind + " " + r.inv_attr_type;
+    if (!r.inv_name.empty())  { r.inverse_cmd += " \"" + r.inv_name  + "\""; }
+    if (!r.inv_value.empty()) { r.inverse_cmd += " \"" + r.inv_value + "\""; }
+    r.inverse_cmd += " " + path;
+
+    defs.append_undo_record(std::move(r));
+}
+
+} // anonymous namespace
 
 static std::string dump_args(const std::vector<std::string>& options, const std::vector<std::string>& paths) {
     std::string the_args;
@@ -353,6 +550,10 @@ STC_Cmd_ptr AlterCmd::doHandleRequest(AbstractServer* as) const {
     as->update_stats().alter_cmd_++;
     Defs* defs = as->defs().get();
 
+    // Build source command text once (used in undo records for all paths).
+    std::string source_cmd_str;
+    print_only(source_cmd_str);
+
     std::ostringstream ss;
     size_t vec_size = paths_.size();
     for (size_t i = 0; i < vec_size; i++) {
@@ -368,6 +569,12 @@ STC_Cmd_ptr AlterCmd::doHandleRequest(AbstractServer* as) const {
             LOG(Log::ERR, "AlterCmd: Failed: Could not find node at path " << paths_[i]);
             continue;
         }
+
+        // ---- Capture before-state for undo (before any mutation) ----
+        UndoRecord::OpKind undo_op_kind{};
+        std::string        undo_before_fp;
+        bool               undo_supported = capture_undo_before(*this, *node, undo_op_kind, undo_before_fp);
+        size_t             ss_size_before = ss.str().size(); // track whether mutations below succeed
 
         SuiteChangedPtr changed(node.get());
         try {
@@ -598,6 +805,13 @@ STC_Cmd_ptr AlterCmd::doHandleRequest(AbstractServer* as) const {
         if (attr != ecf::Attr::UNKNOWN) {
             bool recursive = (value_ == "recursive") ? true : false;
             node->sort_attributes(attr, recursive);
+        }
+
+        // ---- Append undo record if a supported mutation succeeded ----
+        if (undo_supported && ss.str().size() == ss_size_before) {
+            append_undo_record(*this, *node, *defs,
+                               undo_op_kind, undo_before_fp,
+                               paths_[i], source_cmd_str);
         }
     }
 

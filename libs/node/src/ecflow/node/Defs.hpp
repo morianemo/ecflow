@@ -37,6 +37,8 @@
 #include "ecflow/node/NodeFwd.hpp"
 #include "ecflow/node/ServerState.hpp"
 #include "ecflow/node/Suite.hpp"
+#include "ecflow/node/UndoRecord.hpp"
+#include "ecflow/node/UndoStore.hpp"
 
 namespace cereal {
 class access;
@@ -353,6 +355,15 @@ public:
     static const std::vector<std::string>& empty_edit_history();
     constexpr static size_t max_edit_history_size_per_node() { return 10; }
 
+    // ------------------------------------------------------------------ //
+    // Undo log API
+    // ------------------------------------------------------------------ //
+    uint64_t append_undo_record(ecf::UndoRecord record);
+    const ecf::UndoStore& undo_store() const { return undo_store_; }
+    ecf::UndoStore&       undo_store()       { return undo_store_; }
+    void clear_undo_records();
+    bool compare_undo_records(const Defs& rhs) const { return undo_store_ == rhs.undo_store_; }
+
     /// Memento functions:
     void collateChanges(unsigned int client_handle, DefsDelta&) const;
     void set_memento(const StateMemento*, std::vector<ecf::Aspect::Type>& aspects, bool f);
@@ -386,6 +397,7 @@ public:
     void read_state(const std::string& line, const std::vector<std::string>& lineTokens);
     void read_history(const std::string& line, const std::vector<std::string>& lineTokens);
     bool compare_edit_history(const Defs&) const;
+    // compare_undo_records is declared inline above in the undo log API section
     bool compare_change_no(const Defs&) const;
 
     std::string stats() const; // dump out definition stats
@@ -457,6 +469,7 @@ private:
     std::vector<suite_ptr> suiteVec_;
     std::unordered_map<std::string, std::vector<std::string>> edit_history_; // path,request
     ecf::Flag flag_;
+    ecf::UndoStore undo_store_; // persisted via cereal; cleared with Defs
 
     ClientSuiteMgr client_suite_mgr_{this}; // NOT persisted
 

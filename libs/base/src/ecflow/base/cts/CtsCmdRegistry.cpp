@@ -46,6 +46,7 @@
 #include "ecflow/base/cts/user/RunNodeCmd.hpp"
 #include "ecflow/base/cts/user/ServerVersionCmd.hpp"
 #include "ecflow/base/cts/user/ShowCmd.hpp"
+#include "ecflow/base/cts/user/UndoCmd.hpp"
 #include "ecflow/base/cts/user/ZombieCmd.hpp"
 
 CtsCmdRegistry::CtsCmdRegistry(bool addGroupCmd) {
@@ -134,6 +135,7 @@ CtsCmdRegistry::CtsCmdRegistry(bool addGroupCmd) {
     vec_.push_back(std::make_shared<AlterCmd>());
     vec_.push_back(std::make_shared<QueryCmd>());
     vec_.push_back(std::make_shared<PlugCmd>());
+    vec_.push_back(std::make_shared<UndoCmd>());
     // Note: we deliberately do not add MoveCmd, as it should not appear in the public api
     //       It is created on the fly by the PlugCmd
 

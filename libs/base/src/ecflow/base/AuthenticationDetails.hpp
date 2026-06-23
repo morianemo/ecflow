@@ -49,6 +49,7 @@
 #include "ecflow/base/cts/user/ServerVersionCmd.hpp"
 #include "ecflow/base/cts/user/ShowCmd.hpp"
 #include "ecflow/base/cts/user/ZombieCmd.hpp"
+#include "ecflow/base/cts/user/UndoCmd.hpp"
 #include "ecflow/server/BaseServer.hpp"
 
 namespace ecf {
@@ -390,6 +391,14 @@ template <>
 struct Authenticator<ZombieCmd>
 {
     static authentication_t accept(const ZombieCmd& command, AbstractServer& server) {
+        return verify_authentication_rules(command, server);
+    }
+};
+
+template <>
+struct Authenticator<UndoCmd>
+{
+    static authentication_t accept(const UndoCmd& command, AbstractServer& server) {
         return verify_authentication_rules(command, server);
     }
 };
