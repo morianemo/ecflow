@@ -71,7 +71,9 @@ std::string UndoRecord::status_to_string(Status s) {
 
 // ------------------------------------------------------------------ //
 // to_display_line
-// Fields: id \t timestamp \t user \t op_kind \t path \t name \t status \t inverse_cmd
+// Fields:
+//   id \t timestamp \t user \t op_kind \t path \t name \t status
+//   	 source_cmd \t inverse_cmd \t status_message
 // ------------------------------------------------------------------ //
 std::string UndoRecord::to_display_line(const UndoRecord& r) {
     std::ostringstream ss;
@@ -82,7 +84,9 @@ std::string UndoRecord::to_display_line(const UndoRecord& r) {
        << r.target_path                 << '\t'
        << r.target_name                 << '\t'
        << status_to_string(r.status)    << '\t'
-       << r.inverse_cmd;
+       << r.source_cmd                  << '\t'
+       << r.inverse_cmd                 << '\t'
+       << r.status_message;
     return ss.str();
 }
 

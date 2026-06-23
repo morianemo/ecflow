@@ -20,8 +20,11 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <cstdio>
+
 #include "ecflow/core/Ecf.hpp"
 #include "ecflow/core/Serialization.hpp"
+#include "ecflow/base/UndoTextFormat.hpp"
 #include "ecflow/node/Defs.hpp"
 #include "ecflow/node/Suite.hpp"
 #include "ecflow/node/Task.hpp"
@@ -83,6 +86,7 @@ BOOST_AUTO_TEST_CASE(test_defs_cereal_roundtrip_with_undo_records) {
     r.op_kind     = UndoRecord::OpKind::ALTER_ADD_VARIABLE;
     r.target_path = "/suite";
     r.target_name = "VAR";
+    r.source_cmd  = "ecflow_client --alter=add variable VAR v /suite";
     r.inv_alter_kind = "delete";
     r.inv_attr_type  = "variable";
     r.inv_name       = "VAR";
@@ -102,6 +106,14 @@ BOOST_AUTO_TEST_CASE(test_defs_cereal_roundtrip_with_undo_records) {
     BOOST_CHECK_EQUAL(rr->target_path, std::string("/suite"));
     BOOST_CHECK_EQUAL(rr->inv_alter_kind, std::string("delete"));
     BOOST_CHECK(rr->op_kind == UndoRecord::OpKind::ALTER_ADD_VARIABLE);
+    BOOST_CHECK_EQUAL(rr->source_cmd, std::string("ecflow_client --alter=add variable VAR v /suite"));
+
+    // Ensure loaded records still produce parseable text lines consumed by UI.
+    UndoTextEntry parsed;
+    BOOST_CHECK(parse_undo_text_line(UndoRecord::to_display_line(*rr), parsed));
+    BOOST_CHECK_EQUAL(parsed.id, rr->id);
+    BOOST_CHECK_EQUAL(parsed.node_path, rr->target_path);
+    BOOST_CHECK_EQUAL(parsed.revert_cmd, rr->inverse_cmd);
 
     // Cleanup
     std::remove(tmp_file.c_str());

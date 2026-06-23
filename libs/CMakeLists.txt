@@ -70,6 +70,7 @@ set(srcs
   base/src/ecflow/base/Gnuplot.hpp
   base/src/ecflow/base/HttpClient.hpp
   base/src/ecflow/base/Identification.hpp
+  base/src/ecflow/base/UndoTextFormat.hpp
   $<$<BOOL:${OPENSSL_FOUND}>:base/src/ecflow/base/Openssl.hpp>
   base/src/ecflow/base/ServerProtocol.hpp
   base/src/ecflow/base/ServerReply.hpp
@@ -151,6 +152,7 @@ set(srcs
   base/src/ecflow/base/Gnuplot.cpp
   base/src/ecflow/base/HttpClient.cpp
   base/src/ecflow/base/Identification.cpp
+  base/src/ecflow/base/UndoTextFormat.cpp
   base/src/ecflow/base/ServerReply.cpp
   base/src/ecflow/base/ServerToClientResponse.cpp
   base/src/ecflow/base/Stats.cpp

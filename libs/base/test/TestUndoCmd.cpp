@@ -54,6 +54,7 @@
 #include "TestHelper.hpp"
 #include "ecflow/base/cts/user/AlterCmd.hpp"
 #include "ecflow/base/cts/user/UndoCmd.hpp"
+#include "ecflow/base/UndoTextFormat.hpp"
 #include "ecflow/core/Ecf.hpp"
 #include "ecflow/core/Log.hpp"
 #include "ecflow/node/Defs.hpp"
@@ -118,16 +119,78 @@ BOOST_AUTO_TEST_CASE(test_to_display_line_format) {
     r.target_path   = "/s1/t1";
     r.target_name   = "MYVAR";
     r.status        = UndoRecord::Status::AVAILABLE;
+    r.source_cmd    = "ecflow_client --alter=change variable MYVAR changed /s1/t1";
     r.inverse_cmd   = "ecflow_client --alter=change variable \"MYVAR\" \"old\" /s1/t1";
+    r.status_message = "";
     std::string line = UndoRecord::to_display_line(r);
     BOOST_CHECK(line.find("42") != std::string::npos);
     BOOST_CHECK(line.find("admin") != std::string::npos);
     BOOST_CHECK(line.find("/s1/t1") != std::string::npos);
     BOOST_CHECK(line.find("available") != std::string::npos);
     BOOST_CHECK(line.find("alter_change_variable") != std::string::npos);
+    BOOST_CHECK(line.find("ecflow_client --alter=change variable MYVAR changed /s1/t1") != std::string::npos);
+    BOOST_CHECK(line.find("ecflow_client --alter=change variable \"MYVAR\" \"old\" /s1/t1") != std::string::npos);
 }
 
 BOOST_AUTO_TEST_SUITE_END() // T_UndoRecord
+
+BOOST_AUTO_TEST_SUITE(T_UndoTextFormat)
+
+BOOST_AUTO_TEST_CASE(test_parse_legacy_undo_line_format) {
+    ECF_NAME_THIS_TEST();
+
+    const std::string line =
+        "7\t12:00:00 1.1.2025\talice\talter_change_variable\t/s/f/t\tVAR\tavailable\trevert_cmd";
+
+    UndoTextEntry entry;
+    BOOST_REQUIRE(parse_undo_text_line(line, entry));
+    BOOST_CHECK_EQUAL(entry.id, uint64_t{7});
+    BOOST_CHECK_EQUAL(entry.user, std::string("alice"));
+    BOOST_CHECK_EQUAL(entry.status, std::string("available"));
+    BOOST_CHECK(entry.forward_cmd.empty());
+    BOOST_CHECK_EQUAL(entry.revert_cmd, std::string("revert_cmd"));
+}
+
+BOOST_AUTO_TEST_CASE(test_parse_current_undo_line_format) {
+    ECF_NAME_THIS_TEST();
+
+    const std::string line =
+        "8\t12:00:01 1.1.2025\tbob\talter_change_variable\t/s/f/t\tVAR\tinvalidated\tforward\trevert\tcontext changed";
+
+    UndoTextEntry entry;
+    BOOST_REQUIRE(parse_undo_text_line(line, entry));
+    BOOST_CHECK_EQUAL(entry.id, uint64_t{8});
+    BOOST_CHECK_EQUAL(entry.user, std::string("bob"));
+    BOOST_CHECK_EQUAL(entry.forward_cmd, std::string("forward"));
+    BOOST_CHECK_EQUAL(entry.revert_cmd, std::string("revert"));
+    BOOST_CHECK_EQUAL(entry.status_message, std::string("context changed"));
+}
+
+BOOST_AUTO_TEST_CASE(test_parse_rejects_invalid_line) {
+    ECF_NAME_THIS_TEST();
+    UndoTextEntry entry;
+    BOOST_CHECK(!parse_undo_text_line("invalid", entry));
+    BOOST_CHECK(!parse_undo_text_line("x\t12:00\tu\ta\t/p\tn\tavailable\trev", entry));
+}
+
+BOOST_AUTO_TEST_CASE(test_command_builders) {
+    ECF_NAME_THIS_TEST();
+    BOOST_CHECK_EQUAL(build_undo_list_command(std::string(), "all"),
+                      std::string("--undo=list --status=all"));
+    BOOST_CHECK_EQUAL(build_undo_list_command("/suite/task", "available"),
+                      std::string("--undo=list /suite/task --status=available"));
+    BOOST_CHECK_EQUAL(build_undo_apply_command(42),
+                      std::string("--undo=apply 42"));
+
+    BOOST_CHECK(undo_status_available("available"));
+    BOOST_CHECK(!undo_status_available("applied"));
+    BOOST_CHECK(undo_status_blocked("applied"));
+    BOOST_CHECK(undo_status_blocked("invalidated"));
+    BOOST_CHECK(undo_status_blocked("failed"));
+    BOOST_CHECK(!undo_status_blocked("available"));
+}
+
+BOOST_AUTO_TEST_SUITE_END() // T_UndoTextFormat
 
 BOOST_AUTO_TEST_SUITE(T_UndoStore)
 
@@ -559,6 +622,25 @@ BOOST_FIXTURE_TEST_CASE(test_undo_cmd_apply_latest, UndoCmdFixture) {
         std::make_shared<UndoCmd>(UndoCmd::Api::APPLY, 0, path)); // id=0 => "latest"
 
     BOOST_CHECK_EQUAL(task->findVariable("MYVAR").theValue(), std::string("original"));
+}
+
+BOOST_FIXTURE_TEST_CASE(test_undo_cmd_apply_reverses_trigger_change, UndoCmdFixture) {
+    ECF_NAME_THIS_TEST();
+
+    task->add_trigger("1 == 0");
+
+    TestHelper::invokeRequest(
+        defs.get(),
+        std::make_shared<AlterCmd>(path, AlterCmd::TRIGGER, "1 == 1"));
+
+    BOOST_REQUIRE_EQUAL(defs->undo_store().size(), size_t{1});
+    BOOST_CHECK_EQUAL(task->basicTriggerExpression(), std::string("1 == 1"));
+
+    TestHelper::invokeRequest(
+        defs.get(),
+        std::make_shared<UndoCmd>(UndoCmd::Api::APPLY, 1));
+
+    BOOST_CHECK_EQUAL(task->basicTriggerExpression(), std::string("1 == 0"));
 }
 
 BOOST_FIXTURE_TEST_CASE(test_undo_cmd_apply_already_applied_throws, UndoCmdFixture) {
