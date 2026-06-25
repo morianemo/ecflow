@@ -273,6 +273,7 @@ STC_Cmd_ptr UndoCmd::do_apply(AbstractServer* as) const {
     // --- apply inverse ---
     // Save id before the try block (rec might become dangling if the vector reallocates)
     uint64_t safe_rec_id = rec->id;
+    bool inverse_succeeded = false;
     // Reconstruct the AlterCmd from the structured inverse fields.
     try {
         std::shared_ptr<AlterCmd> inv_cmd;
@@ -343,12 +344,13 @@ STC_Cmd_ptr UndoCmd::do_apply(AbstractServer* as) const {
             if (rec2) { rec2->status = UndoRecord::Status::FAILED; rec2->status_message = "inverse command failed"; }
             throw std::runtime_error("UndoCmd apply: inverse command failed");
         }
+        inverse_succeeded = true;
         LOG(Log::MSG, "UndoCmd: applied undo record " << applied_id);
     }
     catch (const std::exception& e) {
         // rec may be dangling if the vector reallocated; re-fetch by id.
         UndoRecord* rec_now = defs->undo_store().find(safe_rec_id);
-        if (rec_now && rec_now->status == UndoRecord::Status::AVAILABLE) {
+        if (rec_now && !inverse_succeeded) {
             rec_now->status         = UndoRecord::Status::FAILED;
             rec_now->status_message = e.what();
         }
