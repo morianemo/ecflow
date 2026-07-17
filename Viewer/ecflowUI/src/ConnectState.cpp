@@ -24,6 +24,7 @@ void ConnectState::init() {
         descMap[Lost]         = "Connection to server lost";
         descMap[Disconnected] = "Server is disconnected";
         descMap[Normal]       = "Server is connected";
+        descMap[PasswordRequired] = "Server requires password authentication";
     }
 }
 

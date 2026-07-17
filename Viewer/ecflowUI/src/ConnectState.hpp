@@ -23,6 +23,7 @@ public:
         Normal,
         Disconnected,
         Lost,
+        PasswordRequired,
         VersionIncompatible,
         SslIncompatible,
         SslCertificateError,

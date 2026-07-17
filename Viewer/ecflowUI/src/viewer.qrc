@@ -23,6 +23,8 @@
     <file alias="icon_no_log.svg">../images/icon_no_log.svg</file>
     <file alias="icon_children_hidden.svg">../images/icon_children_hidden.svg</file>
     <file alias="icon_node_log.svg">../images/icon_node_log.svg</file>
+    <file alias="icon_tls.svg">../images/icon_tls.svg</file>
+    <file alias="icon_unlock.svg">../images/icon_unlock.svg</file>
     <file alias="icon_rerun.svg">../images/icon_rerun.svg</file>
     <file alias="icon_restored.svg">../images/icon_restored.svg</file>
     <file alias="icon_slow.svg">../images/icon_slow.svg</file>   

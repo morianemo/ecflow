@@ -13,6 +13,7 @@
 #include <QMetaMethod>
 
 #include "ConnectState.hpp"
+#include "IconProvider.hpp"
 #include "ServerFilter.hpp"
 #include "ServerHandler.hpp"
 #include "UiLog.hpp"
@@ -46,7 +47,10 @@ TreeNodeModel::TreeNodeModel(ServerFilter* serverFilter,
       icons_(icons),
       serverToolTip_(true),
       nodeToolTip_(true),
-      attributeToolTip_(true) {
+    attributeToolTip_(true),
+    tlsIconId_(IconProvider::add(":/viewer/icon_tls.svg", "server_tls")),
+    lockIconId_(IconProvider::add(":/viewer/padlock.svg", "server_lock")),
+    unlockIconId_(IconProvider::add(":/viewer/icon_unlock.svg", "server_unlock")) {
     // Create the data handler for the tree model.
     data_ = new VTreeModelData(filterDef, atts_, this);
 
@@ -231,12 +235,7 @@ QVariant TreeNodeModel::serverData(const QModelIndex& index, int role) const {
         }
 
         else if (role == IconRole) {
-            if (icons_->isEmpty()) {
-                return {};
-            }
-            else {
-                return VIcon::pixmapList(server->vRoot(), icons_);
-            }
+            return serverStatusIcons(server);
         }
 
         // Tooltip
@@ -1339,12 +1338,36 @@ int TreeNodeModel::iconNum(VNode* n) const {
     }
 }
 
+QVariantList TreeNodeModel::serverStatusIcons(ServerHandler* server) const {
+    QVariantList lst;
+    if (!server) {
+        return lst;
+    }
+
+    lst = VIcon::pixmapList(server->vRoot(), icons_);
+
+    const auto st = server->connectState()->state();
+    if (st == ConnectState::SslIncompatible || st == ConnectState::SslCertificateError) {
+        lst << tlsIconId_;
+    }
+
+    if (st == ConnectState::PasswordRequired) {
+        lst << lockIconId_;
+    }
+    else if (st == ConnectState::Normal && server->isPasswordAuthConfigured()) {
+        lst << unlockIconId_;
+    }
+
+    return lst;
+}
+
 int TreeNodeModel::serverConnectId(ConnectState::State st) const {
     switch (st) {
         case ConnectState::Lost:
             return 1;
         case ConnectState::Disconnected:
             return 2;
+        case ConnectState::PasswordRequired:
         case ConnectState::VersionIncompatible:
         case ConnectState::SslIncompatible:
         case ConnectState::SslCertificateError:

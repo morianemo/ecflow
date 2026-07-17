@@ -1595,6 +1595,14 @@ bool VServer::isSuspended() const {
 }
 
 QColor VServer::stateColour() const {
+    if (server_) {
+        ConnectState* st = server_->connectState();
+        if (st && (st->state() == ConnectState::SslIncompatible || st->state() == ConnectState::SslCertificateError ||
+                   st->state() == ConnectState::PasswordRequired)) {
+            return QColor(196, 52, 52);
+        }
+    }
+
     if (VSState::isRunningState(server_)) {
         return VNState::toColour(server_);
     }
@@ -1603,6 +1611,14 @@ QColor VServer::stateColour() const {
 }
 
 QColor VServer::stateFontColour() const {
+    if (server_) {
+        ConnectState* st = server_->connectState();
+        if (st && (st->state() == ConnectState::SslIncompatible || st->state() == ConnectState::SslCertificateError ||
+                   st->state() == ConnectState::PasswordRequired)) {
+            return QColor(Qt::white);
+        }
+    }
+
     if (VSState::isRunningState(server_)) {
         return VNState::toFontColour(server_);
     }
@@ -1689,6 +1705,9 @@ QString VServer::toolTip() {
         if (st->state() == ConnectState::Normal) {
             txt += "<b>Server status</b>: " + VSState::toName(server_) + "<br>";
             txt += "<b>Status</b>: " + VNState::toName(server_) + "<br>";
+            if (server_->isPasswordAuthConfigured()) {
+                txt += "<b>Password authentication</b>: configured<br>";
+            }
             txt += "<b>Total number of nodes</b>: " + QString::number(totalNum_);
         }
         else if (st->state() == ConnectState::Lost) {
@@ -1718,6 +1737,12 @@ QString VServer::toolTip() {
         }
         else if (st->state() == ConnectState::SslCertificateError) {
             txt += "<b><font color=" + colErr.name() + ">SSL certificate error!</b><br>";
+            if (!st->errorMessage().empty()) {
+                txt += "<b>Error message</b>:<br>" + QString::fromStdString(st->errorMessage()).replace("\n", "<br>");
+            }
+        }
+        else if (st->state() == ConnectState::PasswordRequired) {
+            txt += "<b><font color=" + colErr.name() + ">Server requires password authentication!</b><br>";
             if (!st->errorMessage().empty()) {
                 txt += "<b>Error message</b>:<br>" + QString::fromStdString(st->errorMessage()).replace("\n", "<br>");
             }

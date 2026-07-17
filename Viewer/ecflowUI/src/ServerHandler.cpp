@@ -41,6 +41,7 @@
 #include "ecflow/client/ClientInvoker.hpp"
 #include "ecflow/core/File.hpp"
 #include "ecflow/core/Str.hpp"
+#include "ecflow/core/User.hpp"
 #include "ecflow/node/Defs.hpp"
 #include "ecflow/node/Node.hpp"
 #include "ecflow/node/NodeFwd.hpp"
@@ -238,6 +239,7 @@ void ServerHandler::createClient(bool init) {
         client_->set_retry_connection_period(1);
         client_->set_connection_attempts(1);
         client_->set_throw_on_error(true);
+        updatePasswordAuthConfigured();
     }
 
     // Create the vnode root. This will represent the node tree in the viewer, but
@@ -344,6 +346,9 @@ void ServerHandler::setUser(const std::string& user) {
         if (client_ && connectState_->state() != ConnectState::VersionIncompatible &&
             connectState_->state() != ConnectState::FailedClient) {
             recreateClient();
+        }
+        else {
+            updatePasswordAuthConfigured();
         }
     }
 }
@@ -1299,6 +1304,10 @@ void ServerHandler::clientTaskFailed(VTask_ptr task, const std::string& errMsg, 
         if (task->param("sslcheck") == "1" && errMsg.find("possibly non-ssl server") != std::string::npos) {
             sslIncompatibleServer(errMsg);
         }
+        else if (isPasswordError(errMsg)) {
+            passwordRequired(errMsg);
+            refreshFinished();
+        }
         else {
             connectionLost(errMsg);
             refreshFinished();
@@ -1313,6 +1322,9 @@ void ServerHandler::clientTaskFailed(VTask_ptr task, const std::string& errMsg, 
     else if (task->type() == VTask::ServerVersionTask) {
         if (serverReply.invalid_argument()) {
             incompatibleServer("");
+        }
+        else if (isPasswordError(errMsg)) {
+            passwordRequired(errMsg);
         }
         // if there is no EOF it could be an SSL incomptability issue!
         else if (!serverReply.eof()) {
@@ -1356,6 +1368,48 @@ void ServerHandler::connectionLost(const std::string& errMsg) {
     connectState_->state(ConnectState::Lost);
     connectState_->errorMessage(errMsg);
     broadcast(&ServerObserver::notifyServerConnectState);
+}
+
+void ServerHandler::passwordRequired(const std::string& msg) {
+    connectState_->state(ConnectState::PasswordRequired);
+    connectState_->errorMessage(msg);
+    broadcast(&ServerObserver::notifyServerConnectState);
+}
+
+bool ServerHandler::isPasswordError(const std::string& msg) {
+    if (msg.empty()) {
+        return false;
+    }
+
+    std::string txt = ecf::algorithm::tolower(msg);
+
+    return ((txt.find("authentication") != std::string::npos || txt.find("credentials") != std::string::npos) &&
+            (txt.find("password") != std::string::npos || txt.find("authentic") != std::string::npos));
+}
+
+void ServerHandler::updatePasswordAuthConfigured() {
+    passwordAuthConfigured_ = false;
+
+    if (!client_) {
+        return;
+    }
+
+    try {
+        auto& env = client_->environment();
+
+        if (!user_.empty()) {
+            passwordAuthConfigured_ = !env.get_custom_user_password(user_).empty();
+        }
+        else {
+            std::string login = get_login_name();
+            if (!login.empty()) {
+                passwordAuthConfigured_ = !env.get_user_password(login).empty();
+            }
+        }
+    }
+    catch (...) {
+        passwordAuthConfigured_ = false;
+    }
 }
 
 bool ServerHandler::connectionGained() {

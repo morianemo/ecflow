@@ -72,6 +72,7 @@ public:
     bool isEnabled() const { return !isDisabled(); }
     bool isDisabled() const;
     bool isInLogout() const;
+    bool isPasswordAuthConfigured() const { return passwordAuthConfigured_; }
 
     bool readFromDisk() const;
     QString uidForServerLogTransfer() const;
@@ -208,6 +209,9 @@ private:
     void incompatibleServer(const std::string& version);
     void sslIncompatibleServer(const std::string& msg);
     void sslCertificateError(const std::string& msg);
+    void passwordRequired(const std::string& msg);
+    void updatePasswordAuthConfigured();
+    static bool isPasswordError(const std::string& msg);
 
     void updateSuiteFilterWithLoaded(const std::vector<std::string>&);
     void updateSuiteFilter(bool needNewSuiteList);
@@ -266,6 +270,7 @@ private:
     Compatibility compatibility_;
     ConnectState* connectState_;
     SState::State prevServerState_;
+    bool passwordAuthConfigured_{false};
 
     VServerSettings* conf_;
 

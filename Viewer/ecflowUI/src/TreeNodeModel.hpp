@@ -129,6 +129,7 @@ private:
     QVariant serverData(const QModelIndex& index, int role) const;
     QVariant nodeData(const QModelIndex& index, int role, VTreeNode*) const;
     QVariant attributesData(const QModelIndex& index, int role, VTreeNode*) const;
+    QVariantList serverStatusIcons(ServerHandler* server) const;
 
     int serverConnectId(ConnectState::State st) const;
 
@@ -140,6 +141,9 @@ private:
     bool serverToolTip_;
     bool nodeToolTip_;
     bool attributeToolTip_;
+    int tlsIconId_{-1};
+    int lockIconId_{-1};
+    int unlockIconId_{-1};
 };
 
 #endif /* ecflow_viewer_TreeNodeModel_HPP */
