@@ -21,6 +21,25 @@
 
 using namespace ecf;
 
+namespace {
+
+bool field_matches(const std::string& pattern, const std::string& value) {
+    return pattern == "*" || pattern == value;
+}
+
+int specificity_score(const Pass_wd& entry, const std::string& host, const std::string& port) {
+    if (!field_matches(entry.host(), host) || !field_matches(entry.port(), port)) {
+        return -1;
+    }
+
+    int score = 0;
+    score += (entry.host() == "*") ? 0 : 2;
+    score += (entry.port() == "*") ? 0 : 1;
+    return score;
+}
+
+} // namespace
+
 PasswdFile::PasswdFile() = default;
 
 PasswdFile::~PasswdFile() = default;
@@ -29,14 +48,24 @@ PasswdFile::~PasswdFile() = default;
 
 // Parse the file if any errors found return false and errorMsg
 // The parser expects version number  4.5.0
-bool PasswdFile::load(const std::string& file, bool debug, std::string& errorMsg) {
+bool PasswdFile::load(const std::string& file,
+                      bool debug,
+                      std::string& errorMsg,
+                      const std::string& shadow_file) {
 #ifdef DEBUG_ME
     debug = true;
 #endif
     vec_.clear();
+    shadow_passwd_by_user_.clear();
     passwd_file_ = file;
     if (debug) {
         std::cout << __func__ << "  " << passwd_file_ << " opening...\n";
+    }
+
+    if (!shadow_file.empty()) {
+        if (!load_shadow_file(shadow_file, errorMsg)) {
+            return false;
+        }
     }
 
     std::vector<std::string> lines;
@@ -122,7 +151,7 @@ bool PasswdFile::load(const std::string& file, bool debug, std::string& errorMsg
 bool PasswdFile::check_at_least_one_user_with_host_and_port(const std::string& host, const std::string& port) {
     size_t vec_size = vec_.size();
     for (size_t i = 0; i < vec_size; i++) {
-        if (vec_[i].host() == host && vec_[i].port() == port) {
+        if (field_matches(vec_[i].host(), host) && field_matches(vec_[i].port(), port)) {
             return true;
         }
     }
@@ -133,13 +162,89 @@ std::string PasswdFile::get_passwd(const std::string& user, const std::string& h
 #ifdef DEBUG_ME
     std::cout << "PasswdFile::get_passwd user(" << user << ") host(" << host << ") port(" << port << ")\n";
 #endif
+    int best_score              = -1;
+    const Pass_wd* best_match   = nullptr;
     size_t vec_size = vec_.size();
     for (size_t i = 0; i < vec_size; i++) {
-        if (vec_[i].user() == user && vec_[i].host() == host && vec_[i].port() == port) {
-            return vec_[i].passwd();
+        if (vec_[i].user() != user) {
+            continue;
+        }
+
+        int score = specificity_score(vec_[i], host, port);
+        if (score > best_score) {
+            best_score = score;
+            best_match = &vec_[i];
         }
     }
+
+    if (best_match != nullptr) {
+        return best_match->passwd();
+    }
+
     return std::string{};
+}
+
+bool PasswdFile::load_shadow_file(const std::string& shadow_file, std::string& errorMsg) {
+    std::vector<std::string> lines;
+    if (!File::splitFileIntoLines(shadow_file, lines, true /* ignore empty lines */)) {
+        errorMsg += "Could not open file specified by ECF_PASSWD_SHADOW/ECF_CUSTOM_PASSWD_SHADOW ";
+        errorMsg += shadow_file;
+        errorMsg += " (";
+        errorMsg += strerror(errno);
+        errorMsg += ")";
+        return false;
+    }
+
+    bool foundVersionNumber = false;
+    size_t lines_size       = lines.size();
+    for (size_t i = 0; i < lines_size; ++i) {
+        if (lines[i].empty()) {
+            continue;
+        }
+
+        if (lines[i][0] == '#') {
+            continue;
+        }
+
+        std::string theLine                = lines[i];
+        std::string::size_type comment_pos = theLine.find("#");
+        if (comment_pos != std::string::npos) {
+            theLine.erase(comment_pos);
+        }
+
+        ecf::algorithm::trim(theLine);
+        std::vector<std::string> tokens;
+        ecf::algorithm::split_at(tokens, theLine);
+        if (tokens.empty()) {
+            continue;
+        }
+
+        if (!foundVersionNumber) {
+            if (!validateVersionNumber(tokens[0], errorMsg)) {
+                errorMsg += MESSAGE(" " << i + 1 << ": " << lines[i] << "\n"
+                                        << "for ECF_PASSWD_SHADOW/ECF_CUSTOM_PASSWD_SHADOW file " << shadow_file
+                                        << "\n");
+                return false;
+            }
+            foundVersionNumber = true;
+            continue;
+        }
+
+        if (tokens.size() < 2) {
+            errorMsg += "expected <user> <passwd> # comment\n";
+            errorMsg += theLine;
+            return false;
+        }
+
+        if (shadow_passwd_by_user_.find(tokens[0]) != shadow_passwd_by_user_.end()) {
+            errorMsg += MESSAGE("user " << tokens[0] << " can only appear once in shadow file\n");
+            return false;
+        }
+
+        shadow_passwd_by_user_[tokens[0]] = tokens[1];
+    }
+
+    return true;
 }
 
 bool PasswdFile::authenticate(const std::string& user, const std::string& passwd) const {
@@ -262,15 +367,27 @@ bool PasswdFile::add_user(std::vector<std::string>& tokens, std::string& error_m
         return false;
     }
 
-    try {
-        ecf::convert_to<int>(tokens[2]);
-    }
-    catch (const ecf::bad_conversion&) {
-        error_msg += "Port number must be integer's\n";
-        return false;
+    if (tokens[2] != "*") {
+        try {
+            ecf::convert_to<int>(tokens[2]);
+        }
+        catch (const ecf::bad_conversion&) {
+            error_msg += "Port number must be integer's or '*'\n";
+            return false;
+        }
     }
 
-    vec_.emplace_back(tokens[0], tokens[1], tokens[2], PasswordEncryption::encrypt(tokens[3], tokens[0]));
+    std::string cleartext = tokens[3];
+    if (tokens[3] == "x") {
+        auto it = shadow_passwd_by_user_.find(tokens[0]);
+        if (it == shadow_passwd_by_user_.end()) {
+            error_msg += MESSAGE("Expected user '" << tokens[0] << "' in ECF_PASSWD_SHADOW/ECF_CUSTOM_PASSWD_SHADOW\n");
+            return false;
+        }
+        cleartext = it->second;
+    }
+
+    vec_.emplace_back(tokens[0], tokens[1], tokens[2], PasswordEncryption::encrypt(cleartext, tokens[0]));
 
     return true;
 }

@@ -13,6 +13,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include "ecflow/core/File.hpp"
+#include "ecflow/core/Filesystem.hpp"
 #include "ecflow/core/PasswdFile.hpp"
 #include "ecflow/core/PasswordEncryption.hpp"
 #include "ecflow/test/scaffold/Naming.hpp"
@@ -146,6 +147,74 @@ BOOST_AUTO_TEST_CASE(test_passwd) {
     expected_passwds.emplace_back("tom", "host3", "3143", PasswordEncryption::encrypt("x12ggg", "tom"));
 
     BOOST_REQUIRE_MESSAGE(expected_passwds == theFile.passwds(), "expected passwords to match");
+}
+
+BOOST_AUTO_TEST_CASE(test_passwd_wildcard_host_and_port) {
+    ECF_NAME_THIS_TEST();
+
+    const auto passwd_path = ecf::fsx::unique_path("passwd-%%%%-%%%%.tmp").string();
+    std::string errorMsg;
+    BOOST_REQUIRE_MESSAGE(File::create(passwd_path,
+                                       {"4.5.0", "fred * * secret", "fred hostA * host_any", "fred hostA 3141 exact"},
+                                       errorMsg),
+                          errorMsg);
+
+    PasswdFile theFile;
+    BOOST_REQUIRE_MESSAGE(theFile.load(passwd_path, false, errorMsg),
+                          "Failed to parse file " << passwd_path << "\n" << errorMsg);
+
+    BOOST_CHECK_MESSAGE(theFile.check_at_least_one_user_with_host_and_port("hostA", "3141"), "expected to pass");
+    BOOST_CHECK_MESSAGE(theFile.check_at_least_one_user_with_host_and_port("hostB", "9999"), "expected to pass");
+
+    BOOST_CHECK_MESSAGE(theFile.get_passwd("fred", "hostA", "3141") == PasswordEncryption::encrypt("exact", "fred"),
+                        "expected exact host+port entry to have priority");
+    BOOST_CHECK_MESSAGE(
+        theFile.get_passwd("fred", "hostA", "9999") == PasswordEncryption::encrypt("host_any", "fred"),
+        "expected host-specific wildcard port entry to have priority");
+    BOOST_CHECK_MESSAGE(theFile.get_passwd("fred", "other", "1111") == PasswordEncryption::encrypt("secret", "fred"),
+                        "expected full wildcard entry to match");
+
+    fs::remove(passwd_path);
+}
+
+BOOST_AUTO_TEST_CASE(test_passwd_shadow_file) {
+    ECF_NAME_THIS_TEST();
+
+    const auto passwd_path = ecf::fsx::unique_path("passwd-%%%%-%%%%.tmp").string();
+    const auto shadow_path = ecf::fsx::unique_path("passwd-shadow-%%%%-%%%%.tmp").string();
+    std::string errorMsg;
+
+    BOOST_REQUIRE_MESSAGE(File::create(passwd_path, {"4.5.0", "alice host 3141 x"}, errorMsg), errorMsg);
+    BOOST_REQUIRE_MESSAGE(File::create(shadow_path, {"4.5.0", "alice shadow_secret"}, errorMsg), errorMsg);
+
+    PasswdFile theFile;
+    BOOST_REQUIRE_MESSAGE(theFile.load(passwd_path, false, errorMsg, shadow_path),
+                          "Failed to parse passwd/shadow files\n" << errorMsg);
+
+    BOOST_CHECK_MESSAGE(theFile.get_passwd("alice", "host", "3141") ==
+                            PasswordEncryption::encrypt("shadow_secret", "alice"),
+                        "expected passwd entry with 'x' to resolve from shadow file");
+
+    fs::remove(passwd_path);
+    fs::remove(shadow_path);
+}
+
+BOOST_AUTO_TEST_CASE(test_passwd_shadow_missing_user_fails) {
+    ECF_NAME_THIS_TEST();
+
+    const auto passwd_path = ecf::fsx::unique_path("passwd-%%%%-%%%%.tmp").string();
+    const auto shadow_path = ecf::fsx::unique_path("passwd-shadow-%%%%-%%%%.tmp").string();
+    std::string errorMsg;
+
+    BOOST_REQUIRE_MESSAGE(File::create(passwd_path, {"4.5.0", "alice host 3141 x"}, errorMsg), errorMsg);
+    BOOST_REQUIRE_MESSAGE(File::create(shadow_path, {"4.5.0", "bob secret"}, errorMsg), errorMsg);
+
+    PasswdFile theFile;
+    BOOST_CHECK_MESSAGE(!theFile.load(passwd_path, false, errorMsg, shadow_path),
+                        "expected parse to fail when shadow entry is missing");
+
+    fs::remove(passwd_path);
+    fs::remove(shadow_path);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

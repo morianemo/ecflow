@@ -375,8 +375,20 @@ const std::string& ClientEnvironment::get_password(const char* env, const std::s
         if (!user_passwd_file.empty() && fs::exists(user_passwd_file)) {
             PasswdFile passwd_file;
             std::string errorMsg;
-            if (!passwd_file.load(user_passwd_file, debug(), errorMsg)) {
-                THROW_RUNTIME("Could not parse ECF_CUSTOM_PASSWD file. " << errorMsg);
+            std::string shadow_file;
+            if (std::string{env} == ecf::environment::ECF_PASSWD) {
+                if (auto shadow = ecf::environment::fetch(ecf::environment::ECF_PASSWD_SHADOW); shadow) {
+                    shadow_file = shadow.value();
+                }
+            }
+            else if (std::string{env} == ecf::environment::ECF_CUSTOM_PASSWD) {
+                if (auto shadow = ecf::environment::fetch(ecf::environment::ECF_CUSTOM_PASSWD_SHADOW); shadow) {
+                    shadow_file = shadow.value();
+                }
+            }
+
+            if (!passwd_file.load(user_passwd_file, debug(), errorMsg, shadow_file)) {
+                THROW_RUNTIME("Could not parse password file. " << errorMsg);
             }
 
             passwd_ = passwd_file.get_passwd(user, host(), port()); // host() may return localhost.

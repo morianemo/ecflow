@@ -16,6 +16,7 @@
 ///
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // ----------------------------------------------------------------
@@ -62,7 +63,10 @@ public:
 
     // Parse the file if any errors found return false and errorMsg
     // The parser expects version number  4.5.0
-    bool load(const std::string& file, bool debug, std::string& errorMsg);
+    bool load(const std::string& file,
+              bool debug,
+              std::string& errorMsg,
+              const std::string& shadow_file = std::string{});
 
     // to be called by the server, to at least one user with given host and port
     bool check_at_least_one_user_with_host_and_port(const std::string& host, const std::string& port);
@@ -91,11 +95,13 @@ public:
 
 private:
     bool add_user(std::vector<std::string>& tokens, std::string& error_msg);
+    bool load_shadow_file(const std::string& shadow_file, std::string& errorMsg);
     bool validateVersionNumber(const std::string& line, std::string& errorMsg) const;
 
 private:
     std::string passwd_file_;
     std::vector<Pass_wd> vec_;
+    std::unordered_map<std::string, std::string> shadow_passwd_by_user_; // stores cleartext from shadow file
 };
 
 #endif /* ecflow_core_PasswdFile_HPP */

@@ -353,6 +353,9 @@ void ServerEnvironment::variables(std::vector<std::pair<std::string, std::string
     theRetVec.emplace_back(std::string("ECF_LISTS"), ecf_white_list_file_);
     theRetVec.emplace_back(std::string("ECF_PASSWD"), authentication_service_.passwd_file());
     theRetVec.emplace_back(std::string("ECF_CUSTOM_PASSWD"), authentication_service_.custom_passwd_file());
+    theRetVec.emplace_back(std::string("ECF_PASSWD_SHADOW"), authentication_service_.passwd_shadow_file());
+    theRetVec.emplace_back(std::string("ECF_CUSTOM_PASSWD_SHADOW"),
+                           authentication_service_.custom_passwd_shadow_file());
 
     // variables that can be overridden, in the suite definition
     theRetVec.emplace_back(std::string("ECF_JOB_CMD"), ecf_cmd_);
@@ -499,6 +502,10 @@ void ServerEnvironment::read_config_file(std::string& log_file_name, const std::
 
         std::string passwd_file;
         std::string custom_passwd_file;
+        std::string passwd_shadow_file;
+        std::string custom_passwd_shadow_file;
+        std::string token_file;
+        std::string auth_policy;
 
         namespace po = boost::program_options;
 
@@ -526,6 +533,10 @@ void ServerEnvironment::read_config_file(std::string& log_file_name, const std::
             ("ECF_LISTS", po::value<std::string>(&ecf_white_list_file_)->default_value(ecf::string_constants::white_list_file), "Path name to file the list valid users and their access rights")
             ("ECF_PASSWD", po::value<std::string>(&passwd_file)->default_value(std::string{AuthenticationService::default_passwd_file()}), "Path name to passwd file")
             ("ECF_CUSTOM_PASSWD", po::value<std::string>(&custom_passwd_file)->default_value(std::string{AuthenticationService::default_custom_passwd_file()}), "Path name to custom passwd file, for user who don't use login name")
+            ("ECF_PASSWD_SHADOW", po::value<std::string>(&passwd_shadow_file)->default_value(std::string{AuthenticationService::default_passwd_shadow_file()}), "Path name to passwd shadow file")
+            ("ECF_CUSTOM_PASSWD_SHADOW", po::value<std::string>(&custom_passwd_shadow_file)->default_value(std::string{AuthenticationService::default_custom_passwd_shadow_file()}), "Path name to custom passwd shadow file")
+            ("ECF_TOKEN_FILE", po::value<std::string>(&token_file)->default_value(std::string{AuthenticationService::default_token_file()}), "Path name to token file, used when ECF_AUTH_POLICY=token-or-password")
+            ("ECF_AUTH_POLICY", po::value<std::string>(&auth_policy)->default_value("legacy"), "Authentication policy: legacy|token-or-password")
             ("ECF_TASK_THRESHOLD", po::value<int>(&the_task_threshold)->default_value(JobProfiler::task_threshold_default()), "The defaults thresholds when profiling job generation")
             ("ECF_PRUNE_NODE_LOG", po::value<int>(&ecf_prune_node_log_)->default_value(30), "Node log, older than 180 days automatically pruned when checkpoint file loaded");
         // clang-format on
@@ -555,6 +566,10 @@ void ServerEnvironment::read_config_file(std::string& log_file_name, const std::
 
         authentication_service_.set_passwd_file(passwd_file);
         authentication_service_.set_custom_passwd_file(custom_passwd_file);
+        authentication_service_.set_passwd_shadow_file(passwd_shadow_file);
+        authentication_service_.set_custom_passwd_shadow_file(custom_passwd_shadow_file);
+        authentication_service_.set_token_file(token_file);
+        authentication_service_.set_auth_policy(auth_policy);
 
         if (the_task_threshold != 0) {
             JobProfiler::set_task_threshold(the_task_threshold);
@@ -609,6 +624,10 @@ void ServerEnvironment::read_environment_variables(std::string& log_file_name) {
 
     authentication_service_.retrieve_passwd_file();
     authentication_service_.retrieve_custom_passwd_file();
+    authentication_service_.retrieve_passwd_shadow_file();
+    authentication_service_.retrieve_custom_passwd_shadow_file();
+    authentication_service_.retrieve_token_file();
+    authentication_service_.retrieve_auth_policy();
 
     if (auto var = ecf::environment::fetch("ECF_PRUNE_NODE_LOG"); var) {
         try {
@@ -678,6 +697,8 @@ std::string ServerEnvironment::dump() const {
     ss << "Server host name " << serverHost_ << "\n";
     ss << "ECF_PASSWD = " << authentication_service_.passwd_file() << "\n";
     ss << "ECF_CUSTOM_PASSWD = " << authentication_service_.custom_passwd_file() << "\n";
+    ss << "ECF_PASSWD_SHADOW = " << authentication_service_.passwd_shadow_file() << "\n";
+    ss << "ECF_CUSTOM_PASSWD_SHADOW = " << authentication_service_.custom_passwd_shadow_file() << "\n";
     if (tcp_protocol_.family() == 2 /*PF_INET*/) {
         ss << "TCP Protocol  v4 \n";
     }
@@ -715,6 +736,8 @@ std::vector<std::string> ServerEnvironment::expected_variables() {
     expected_variables.emplace_back("ECF_INTERVAL");
     expected_variables.emplace_back(ecf::environment::ECF_PASSWD);
     expected_variables.emplace_back(ecf::environment::ECF_CUSTOM_PASSWD);
+    expected_variables.emplace_back(ecf::environment::ECF_PASSWD_SHADOW);
+    expected_variables.emplace_back(ecf::environment::ECF_CUSTOM_PASSWD_SHADOW);
 #ifdef ECF_OPENSSL
     if (ecf::environment::has(ecf::environment::ECF_SSL)) {
         expected_variables.emplace_back(ecf::environment::ECF_SSL);

@@ -53,6 +53,8 @@ constexpr const char* ECF_EXTN            = "ECF_EXTN";
 constexpr const char* ECF_LOG             = "ECF_LOG";
 constexpr const char* ECF_PASSWD          = "ECF_PASSWD";
 constexpr const char* ECF_CUSTOM_PASSWD   = "ECF_CUSTOM_PASSWD";
+constexpr const char* ECF_PASSWD_SHADOW   = "ECF_PASSWD_SHADOW";
+constexpr const char* ECF_CUSTOM_PASSWD_SHADOW = "ECF_CUSTOM_PASSWD_SHADOW";
 
 constexpr const char* ECF_SSL  = "ECF_SSL";
 constexpr const char* ECF_USER = "ECF_USER";
